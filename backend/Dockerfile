@@ -6,8 +6,9 @@ COPY . .
 
 RUN pip install --no-cache-dir --upgrade pip
 
+# CPU-only build of PyTorch, pinned to the version the notebook was run with
 RUN pip install --no-cache-dir \
-    torch \
+    torch==2.15.0 \
     --index-url https://download.pytorch.org/whl/cpu
 
 RUN pip install --no-cache-dir -r requirements.txt
@@ -26,5 +27,8 @@ HuggingFaceEmbeddings( \
 # Force offline mode at runtime so it uses the cached model
 ENV TRANSFORMERS_OFFLINE=1
 ENV HF_HUB_OFFLINE=1
+
+# The API listens on port 7860
+EXPOSE 7860
 
 CMD ["gunicorn", "-w", "1", "--timeout", "120", "-b", "0.0.0.0:7860", "app:rag_api"]
