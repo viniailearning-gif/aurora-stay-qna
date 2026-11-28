@@ -48,6 +48,76 @@ print(f"Vectors stored: {vectorstore.index.ntotal}")
 
 
 # ---------------------------------------------------------
+# Request checking and error handling
+# ---------------------------------------------------------
+
+class BadRequest(Exception):
+    """Raised when the request body is missing or has invalid values."""
+
+
+def read_request():
+    """
+    Reads and checks the JSON body shared by all POST endpoints.
+
+    Returns the query and the generation settings, with defaults for
+    anything not sent. Raises BadRequest with a clear message otherwise.
+    """
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        raise BadRequest("Send a JSON body, for example {\"query\": \"What is the pet fee?\"}.")
+
+    query = data.get("query")
+    if not isinstance(query, str) or not query.strip():
+        raise BadRequest("'query' is required and must be a non-empty string.")
+
+    k = data.get("k", 2)
+    if not isinstance(k, int) or isinstance(k, bool) or not 1 <= k <= 10:
+        raise BadRequest("'k' must be a whole number from 1 to 10.")
+
+    try:
+        temperature = float(data.get("temperature", 0.0))
+        top_p = float(data.get("top_p", 1.0))
+        max_tokens = int(data.get("max_tokens", 512))
+    except (TypeError, ValueError):
+        raise BadRequest("'temperature', 'top_p' and 'max_tokens' must be numbers.")
+
+    if not 0.0 <= temperature <= 2.0 or not 0.0 < top_p <= 1.0 or not 1 <= max_tokens <= 4096:
+        raise BadRequest("Use temperature 0-2, top_p above 0 up to 1, and max_tokens 1-4096.")
+
+    return {
+        "query": query.strip(),
+        "k": k,
+        "model_name": data.get("model_name", "gpt-4o-mini"),
+        "temperature": temperature,
+        "top_p": top_p,
+        "max_tokens": max_tokens,
+    }
+
+
+@rag_api.errorhandler(BadRequest)
+def handle_bad_request(error):
+    # The caller sent a missing or invalid value: say what to fix
+    return jsonify({"error": str(error)}), 400
+
+
+@rag_api.errorhandler(404)
+def handle_not_found(error):
+    return jsonify({"error": "Endpoint not found."}), 404
+
+
+@rag_api.errorhandler(405)
+def handle_wrong_method(error):
+    return jsonify({"error": "Method not allowed. The /v1 endpoints accept POST."}), 405
+
+
+@rag_api.errorhandler(Exception)
+def handle_unexpected(error):
+    # Anything else (for example the LLM service is unreachable): log it, return a clean message
+    rag_api.logger.exception("Request failed")
+    return jsonify({"error": "The request could not be completed. Please try again."}), 500
+
+
+# ---------------------------------------------------------
 # Default route
 # ---------------------------------------------------------
 
@@ -78,24 +148,20 @@ def relevant_chunks():
     the vector store.
     """
 
-    # Get JSON data from request body
-    data = request.get_json()
-
-    # Extract parameters
-    query = data["query"]
-    k = data.get("k", 2)
+    # Read and check the request body
+    params = read_request()
 
     # Retrieve relevant chunks
     chunks = retrieve(
-        query=query,
-        k=k,
+        query=params["query"],
+        k=params["k"],
         vectorstore=vectorstore
     )
 
     # Return the retrieved chunks
     return jsonify({
-        "query": query,
-        "k": k,
+        "query": params["query"],
+        "k": params["k"],
         "relevant_chunks": chunks
     })
 
@@ -123,36 +189,15 @@ def answer_with_relevant_chunks():
     chunks used to generate the answer.
     """
 
-    # Get JSON data from request body
-    data = request.get_json()
-
-    # Extract parameters
-    query = data["query"]
-    k = data.get("k", 2)
-    model_name = data.get("model_name", "gpt-4o-mini")
-    temperature = data.get("temperature", 0.0)
-    top_p = data.get("top_p", 1.0)
-    max_tokens = data.get("max_tokens", 512)
+    # Read and check the request body
+    params = read_request()
 
     # Run the complete RAG pipeline
-    answer, chunks = rag(
-        query=query,
-        k=k,
-        model_name=model_name,
-        temperature=temperature,
-        top_p=top_p,
-        max_tokens=max_tokens,
-        vectorstore=vectorstore
-    )
+    answer, chunks = rag(vectorstore=vectorstore, **params)
 
     # Return answer, chunks, and parameters used
     return jsonify({
-        "query": query,
-        "k": k,
-        "model_name": model_name,
-        "temperature": temperature,
-        "top_p": top_p,
-        "max_tokens": max_tokens,
+        **params,
         "relevant_chunks": chunks,
         "answer": answer
     })
@@ -180,27 +225,11 @@ def answer():
     Returns only the generated answer.
     """
 
-    # Get JSON data from request body
-    data = request.get_json()
-
-    # Extract parameters
-    query = data["query"]
-    k = data.get("k", 2)
-    model_name = data.get("model_name", "gpt-4o-mini")
-    temperature = data.get("temperature", 0.0)
-    top_p = data.get("top_p", 1.0)
-    max_tokens = data.get("max_tokens", 512)
+    # Read and check the request body
+    params = read_request()
 
     # Run the complete RAG pipeline
-    generated_answer, _ = rag(
-        query=query,
-        k=k,
-        model_name=model_name,
-        temperature=temperature,
-        top_p=top_p,
-        max_tokens=max_tokens,
-        vectorstore=vectorstore
-    )
+    generated_answer, _ = rag(vectorstore=vectorstore, **params)
 
     # Return only the answer
     return jsonify({
