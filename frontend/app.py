@@ -125,13 +125,13 @@ if st.button("Submit", type="primary"):
                 if response_type == "Answer only":
 
                     st.subheader("Answer")
-                    st.write(result["answer"])
+                    st.markdown(result["answer"].replace("$", r"\$"))  # escape $ so amounts are not shown as maths
 
                 # -- Answer + Relevant Chunks -------------------
                 else:
 
                     st.subheader("Answer")
-                    st.write(result["answer"])
+                    st.markdown(result["answer"].replace("$", r"\$"))  # escape $ so amounts are not shown as maths
 
                     st.subheader("Relevant Chunks")
                     for i, chunk in enumerate(result["relevant_chunks"], start=1):
